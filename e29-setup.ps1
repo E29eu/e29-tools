@@ -24,7 +24,7 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
         @{ Name = 'Git'; Id = 'Git.Git'; Scope = 'machine'; Command = 'git' }
         @{ Name = 'GitHub CLI'; Id = 'GitHub.cli'; Scope = 'machine'; Command = 'gh' }
         @{ Name = 'Google Chrome'; Id = 'Google.Chrome'; Scope = 'machine' }
-        # The E29 Dataverse connection runs through npx.
+        # The E29 websites and the CLI for Microsoft 365 (installed with npm) run on Node.js.
         @{ Name = 'Node.js'; Id = 'OpenJS.NodeJS.LTS'; Scope = 'machine'; Command = 'node' }
         # py, not python: Windows ships a python.exe that only opens the Store. PrependPath puts the
         # real one before it.
@@ -513,8 +513,7 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
 
     # Kept, never upgraded: other software may pin an old version. Missing: its app line says so.
     $nodeVersion = Get-ToolVersion node
-    if ($nodeVersion -and $nodeVersion -lt [version]'18.0') { Say FAIL "Node.js $nodeVersion is too old: E29 Dataverse needs 18 or newer. Try:  winget install --id OpenJS.NodeJS.LTS --exact" }
-    elseif ($nodeVersion -and $nodeVersion -lt [version]'24.0') { Say TODO "Node.js $nodeVersion is old: the E29 websites need 24. Run:  winget upgrade --id OpenJS.NodeJS.LTS --exact" }
+    if ($nodeVersion -and $nodeVersion -lt [version]'24.0') { Say TODO "Node.js $nodeVersion is old: the E29 websites need 24. Run:  winget upgrade --id OpenJS.NodeJS.LTS --exact" }
     # The skills call python; fill-travel-distance needs 3.11 (enum.StrEnum).
     $pythonVersion = Get-ToolVersion python
     if (-not $pythonVersion) { if (Find-Exe py) { Say TODO 'python opens the Microsoft Store. Turn it off: Settings > Apps > Advanced app settings > App execution aliases > python.exe and python3.exe off. Then paste this again.' } }
