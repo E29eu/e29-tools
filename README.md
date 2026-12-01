@@ -1,6 +1,7 @@
 # e29-tools
 
-Public helper scripts for E29 staff.
+Helper scripts for E29 staff. Private: every staff member reads it with their GitHub account in
+`E29eu`.
 
 ## e29-setup.ps1
 
@@ -11,15 +12,17 @@ missing.
 Open PowerShell (not as administrator), then run:
 
 ```powershell
-irm https://raw.githubusercontent.com/E29eu/e29-tools/main/e29-setup.ps1 | iex
+winget install --id GitHub.cli -e --scope user --accept-source-agreements --accept-package-agreements; $env:Path += ";$env:LOCALAPPDATA\Microsoft\WinGet\Links"; gh auth status *>$null; if (-not $?) { gh auth login --web -h github.com -p https }; iex (gh api repos/E29eu/e29-tools/contents/e29-setup.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)
 ```
 
-Windows asks once for admin rights. Browsers open for the sign-ins.
+It installs the GitHub CLI for you, signs you in to GitHub (press Enter, paste the code shown into
+the browser, approve), then runs the setup. Windows asks once for admin rights. Browsers open for
+the other sign-ins.
 
 Check only, changes nothing:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/E29eu/e29-tools/main/e29-setup.ps1))) -Check
+& ([scriptblock]::Create((gh api repos/E29eu/e29-tools/contents/e29-setup.ps1 -H 'Accept: application/vnd.github.raw' | Out-String))) -Check
 ```
 
 The log is saved to `%TEMP%\e29-setup.log` and sent to E29 IT. The setup also adds a weekly

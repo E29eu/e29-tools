@@ -2,11 +2,12 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
 & {
     # E29 staff computer setup: apps, Claude with the E29 plugins, GitHub sign-in and git identity,
     # plus a device inventory and posture lines in the log.
-    # Safe to run again: it checks first, changes only what is missing, then verifies. In PowerShell:
-    #   irm https://raw.githubusercontent.com/E29eu/e29-tools/main/e29-setup.ps1 | iex
-    # Check only, changes nothing:
-    #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/E29eu/e29-tools/main/e29-setup.ps1))) -Check
-    # Runs on Windows PowerShell 5.1 and pwsh 7. Never `exit`: under `irm | iex` it closes the window.
+    # Safe to run again: it checks first, changes only what is missing, then verifies. Staff paste the
+    # command from the E29 knowledge base (Set up your computer): it installs the GitHub CLI for the
+    # user, signs in to GitHub, then runs this script from the repo through `gh api`. Check only:
+    #   & ([scriptblock]::Create((gh api repos/E29eu/e29-tools/contents/e29-setup.ps1 -H 'Accept: application/vnd.github.raw' | Out-String))) -Check
+    # -Check changes nothing, except rewriting an out-of-date weekly task.
+    # Runs on Windows PowerShell 5.1 and pwsh 7. Never `exit`: under `iex` it closes the window.
 
     # Install only what is missing; the apps update themselves. user = no admin rights needed;
     # machine = one elevated step for all of them. Command: how to see a copy winget does not list.
@@ -57,6 +58,8 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
     $kb = 'https://kb.e29.eu'
     # Every log is posted here.
     $logUrl = 'https://hc-ping.com/a9cddf4c-a6a4-4e63-9ce3-20f1bec8e5d0'
+    # gh arguments that print this script, for the weekly task.
+    $scriptApi = "api repos/E29eu/e29-tools/contents/e29-setup.ps1 -H 'Accept: application/vnd.github.raw'"
 
     # The whole script text, for the elevated copy: `irm | iex` leaves no file to start again.
     $root = $MyInvocation.MyCommand.ScriptBlock.Ast
@@ -996,13 +999,17 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
     # --- 6. Weekly check --- a task in the user's own context runs the latest script with -Check
     # every Monday, so the log keeps arriving. -Check never elevates or waits for input; -NonInteractive
     # makes any prompt fail instead of hang. Missed runs (computer off) start at the next logon.
+    # The script comes through the GitHub sign-in (gh), so it works from a private repo.
     Section '6. Weekly check'
     $taskName = 'E29 setup check'
-    $taskArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm https://raw.githubusercontent.com/E29eu/e29-tools/main/e29-setup.ps1))) -Check`""
+    $ghPath = if ($p = Find-Exe gh) { $p } else { 'gh' }
+    $taskArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((& '$ghPath' $scriptApi | Out-String))) -Check`""
     $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
     # conhost --headless: no console window at all; -WindowStyle Hidden alone still flashes one.
     if ($task -and $task.Actions[0].Execute -eq 'conhost.exe' -and $task.Actions[0].Arguments -eq "--headless powershell.exe $taskArgs") { Say OK "Scheduled task '$taskName' runs the check weekly." }
-    elseif ($Check) { Say TODO "Scheduled task '$taskName' is $(if ($task) { 'out of date' } else { 'missing' }). Paste the setup again." }
+    # -Check still rewrites an existing out-of-date task: user scope, no admin, and the old task
+    # stops working once the script source moves.
+    elseif ($Check -and -not $task) { Say TODO "Scheduled task '$taskName' is missing. Paste the setup again." }
     else {
         try {
             # No principal: Task Scheduler runs it as this user, only while signed in, no admin rights needed.
