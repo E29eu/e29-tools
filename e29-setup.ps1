@@ -1000,14 +1000,15 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
     $taskName = 'E29 setup check'
     $taskArgs = "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((irm https://raw.githubusercontent.com/E29eu/e29-tools/main/e29-setup.ps1))) -Check`""
     $task = Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
-    if ($task -and $task.Actions[0].Arguments -eq $taskArgs) { Say OK "Scheduled task '$taskName' runs the check weekly." }
+    # conhost --headless: no console window at all; -WindowStyle Hidden alone still flashes one.
+    if ($task -and $task.Actions[0].Execute -eq 'conhost.exe' -and $task.Actions[0].Arguments -eq "--headless powershell.exe $taskArgs") { Say OK "Scheduled task '$taskName' runs the check weekly." }
     elseif ($Check) { Say TODO "Scheduled task '$taskName' is $(if ($task) { 'out of date' } else { 'missing' }). Paste the setup again." }
     else {
         try {
             # No principal: Task Scheduler runs it as this user, only while signed in, no admin rights needed.
             $null = Register-ScheduledTask -TaskName $taskName -TaskPath '\' -Force -ErrorAction Stop `
                 -Description 'Runs e29-setup.ps1 -Check weekly; changes nothing, posts the log to E29 IT.' `
-                -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $taskArgs) `
+                -Action (New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe $taskArgs") `
                 -Trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At '10:00') `
                 -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30))
             Say FIXED "Scheduled task '$taskName' runs the check every Monday at 10:00."
