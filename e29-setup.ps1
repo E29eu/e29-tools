@@ -42,7 +42,8 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
     )
 
     $ErrorActionPreference = 'Continue'
-    $state = @{ OK = 0; FIXED = 0; SKIP = 0; TODO = 0; FAIL = 0 }
+    # Restart: a User variable or the User PATH changed, which apps already running do not see.
+    $state = @{ OK = 0; FIXED = 0; SKIP = 0; TODO = 0; FAIL = 0; Restart = $false }
     # TODO and FAIL lines, repeated under the summary so nothing scrolls out of sight.
     $openItems = [Collections.Generic.List[object]]::new()
     $logPath = Join-Path $env:TEMP 'e29-setup.log'
@@ -110,6 +111,7 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
         [Environment]::SetEnvironmentVariable($name, $value, 'User')
         if ([Environment]::GetEnvironmentVariable($name, 'User') -ne $value) { Say FAIL "Could not set ${name}: Windows did not keep it."; return }
         Set-Item -Path "env:$name" -Value $value
+        $state.Restart = $true
         Say FIXED "Set $name to $value."
     }
     # Children of $roots holding one of $markers (relative folder paths).
@@ -546,8 +548,10 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
     $claude = $null
     $userEmail = $null
     & {
-        # Claude Code: PATH, the native install, or npm.
-        $claude = @(Find-Exe claude) + @("$userHome\.local\bin\claude.exe", "$env:APPDATA\npm\claude.cmd" | Where-Object { Test-Path $_ }) | Where-Object { $_ } | Select-Object -First 1
+        # Claude Code: the native claude.exe, on PATH or in ~\.local\bin. The npm claude.cmd shim does not
+        # count: it mangles arguments, so e29-pm scripts that start Claude (book_bills.py) refuse it.
+        $npmClaude = "$env:APPDATA\npm\claude.cmd"
+        $claude = @(Find-Exe claude.exe) + @("$userHome\.local\bin\claude.exe" | Where-Object { Test-Path $_ }) | Where-Object { $_ } | Select-Object -First 1
         if (-not $claude -and -not $Check) {
             Note "Installing Claude Code with the official installer: $claudeInstallerUrl"
             $installer = Join-Path $env:TEMP "claude-install-$PID.ps1"
@@ -562,13 +566,18 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
             Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
             Update-Path
             if (Test-Path "$userHome\.local\bin\claude.exe") { $claude = "$userHome\.local\bin\claude.exe"; Say FIXED 'Installed Claude Code.' }
-            else { Say FAIL "Could not install Claude Code. Try:  irm $claudeInstallerUrl | iex" }
+            else {
+                Say FAIL "Could not install Claude Code. Try:  irm $claudeInstallerUrl | iex"
+                # The npm copy can still answer the questions below.
+                if (Test-Path $npmClaude) { $claude = $npmClaude }
+            }
         }
         elseif (-not $claude) {
-            Say TODO 'Claude Code is not installed.'
-            # Check only: Claude Desktop's or VS Code's copy can still answer the questions below.
+            if (Test-Path $npmClaude) { Say TODO "Only the npm copy of Claude Code is installed; Odoo accounting write modes need the native one. Run:  irm $claudeInstallerUrl | iex" }
+            else { Say TODO 'Claude Code is not installed.' }
+            # Check only: Claude Desktop's, VS Code's or npm's copy can still answer the questions below.
             $claude = @(Get-ChildItem "$env:APPDATA\Claude\claude-code", "$env:LOCALAPPDATA\Packages\Claude_*\LocalCache\Roaming\Claude\claude-code", "$userHome\.vscode\extensions\anthropic.claude-code-*\resources\native-binary" -Recurse -Filter claude.exe -ErrorAction SilentlyContinue |
-                    Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName }) | Select-Object -First 1
+                    Sort-Object LastWriteTime -Descending | ForEach-Object { $_.FullName }) + @($npmClaude | Where-Object { Test-Path $_ }) | Select-Object -First 1
         }
         else { Say OK "Claude Code is installed ($claude)." }
         if (-not $claude) { return }
@@ -576,7 +585,7 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
 
         # Found outside PATH: new terminals need it there. Written as REG_EXPAND_SZ, which keeps every
         # %TOKEN% (SetEnvironmentVariable would freeze them; setx cuts at 1024 characters).
-        if (-not (Find-Exe claude) -and $claude -in "$userHome\.local\bin\claude.exe", "$env:APPDATA\npm\claude.cmd") {
+        if (-not (Find-Exe claude.exe) -and $claude -eq "$userHome\.local\bin\claude.exe") {
             $claudeDir = Split-Path -Parent $claude
             if ($Check) { Say TODO "claude is not on PATH ($claudeDir)." }
             else {
@@ -586,6 +595,7 @@ param([switch] $Check, [switch] $MachineOnly, [string] $UserSid, [switch] $Grant
                     # Deleting a never-stored dummy makes .NET broadcast the change to new terminals.
                     [Environment]::SetEnvironmentVariable('E29_SETUP_BROADCAST', $null, 'User')
                     Update-Path
+                    $state.Restart = $true
                     Say FIXED "Added $claudeDir to PATH. New terminals find claude."
                 }
                 catch { Say FAIL "Could not add $claudeDir to PATH: $($_.Exception.Message)" }
@@ -1056,6 +1066,10 @@ $o=& '<gh>' <api> 2>&1;$x=$LASTEXITCODE;if($x -ne 0){$d=if((whoami /upn 2>$null)
     Write-Host "  $summary"; Log "  $summary"
     # Indented: the telemetry parser counts only [TODO]/[FAIL] at line start, so these are not doubled.
     foreach ($item in $openItems) { Write-Host "  $($item.Text)" -ForegroundColor $item.Color; Log "  $($item.Text)" }
+    if ($state.Restart) {
+        $restartNote = 'Quit and reopen VS Code, Claude Code and Claude Desktop so they see the new settings.'
+        Write-Host "`n$restartNote" -ForegroundColor Yellow; Log "  $restartNote"
+    }
 
     # First line: result and the user's Microsoft 365 domain, from the Claude sign-in or the Windows work account.
     $reported = $false
